@@ -2,6 +2,8 @@ from lib.preprocessing import preprocessing
 from lib.search_utils import load_dataset
 import pickle
 from collections import Counter
+import math
+import hyperparameters as hp
 
 
 def find_title_by_query(inv_index_movies, query):
@@ -40,23 +42,39 @@ def preprocess_one_term(term):
 	else:
 		return tok_term[0] 
 
+def bm25_idf_command(term):
+	inverted_index = InvertedIndex()
+	load_command(inverted_index)
+	new_term = preprocess_one_term(term)
+	idf = inverted_index.get_bm25_idf(new_term)
+	return idf
+
+def bm25_tf_command(doc_id, term, k1):
+	inverted_index = InvertedIndex()
+	load_command(inverted_index)
+	new_term = preprocess_one_term(term)
+	saturated_tf = inverted_index.get_bm25_tf(doc_id, new_term, k1)
+	return saturated_tf
+
 class InvertedIndex:
 	index = {}
 	docmap = {}
 	term_frecuencies = {}
 
 	def __add_document(self, doc_id, title, description):
+		if doc_id in self.docmap.keys():
+			raise Exception("There already exists a document associated to that id in the collection.")
 		self.docmap[doc_id] = {"title": title, "description": description}
 		tok_text = preprocessing(title) + preprocessing(description)
 		self.term_frecuencies[doc_id] = Counter(tok_text)
 		for token in tok_text:
-			self.index.setdefault(token, []).append(doc_id)
+			self.index.setdefault(token, set()).add(doc_id)
 
 	def get_documents(self, term):
 		doc_ids = []
 		if term in self.index:
 			doc_ids = self.index[term]
-		doc_ids.sort()
+		list(doc_ids).sort()
 		return doc_ids
 
 	def get_title(self, doc_id):
@@ -65,7 +83,26 @@ class InvertedIndex:
 	def get_tf(self, doc_id, term):
 		if term in self.term_frecuencies[doc_id]:
 			return self.term_frecuencies[doc_id][term]
-		else: return 0
+		else: 
+			return 0
+
+	def get_idf(self, term):
+		N = len(self.docmap)
+		df = len(self.get_documents(term))
+		idf = math.log((N + 1) / (df + 1))
+		return idf
+
+	def get_bm25_idf(self, term: str) -> float:
+		N = len(self.docmap)
+		df = len(self.get_documents(term))
+		idf = math.log((N - df + 0.5) / (df + 0.5) + 1)
+		return idf
+
+	def get_bm25_tf(self, doc_id, term, k1=hp.BM25_K1):
+		tf = self.get_tf(doc_id, term)
+		saturated_tf = (tf * (k1 + 1)) / (tf + k1)
+		return saturated_tf
+
 
 	def build(self):
 		movies = load_dataset()
